@@ -1,15 +1,38 @@
 import type { BotCommand } from '@towns-protocol/bot'
 
-// Those commands will be registered to the bot as soon as the bot is initialized
-// and will be available in the slash command autocomplete.
+// Word Guessing Game Bot Commands
 const commands = [
     {
         name: 'help',
-        description: 'Get help with bot commands',
+        description: 'Show all available commands',
     },
     {
-        name: 'time',
-        description: 'Get the current time',
+        name: 'create-game',
+        description: 'Admin: Create a new word guessing game',
+    },
+    {
+        name: 'set-price',
+        description: 'Admin: Set the guess price in ETH',
+    },
+    {
+        name: 'end-game',
+        description: 'Admin: End the current game',
+    },
+    {
+        name: 'game-stats',
+        description: 'Show current game statistics',
+    },
+    {
+        name: 'guess-word',
+        description: 'Make a guess and pay the entry fee',
+    },
+    {
+        name: 'current-game',
+        description: 'Show current game information',
+    },
+    {
+        name: 'my-guesses',
+        description: 'Show your guesses in the current game',
     },
 ] as const satisfies BotCommand[]
 

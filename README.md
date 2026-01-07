@@ -1,106 +1,275 @@
-# Quickstart Bot
+# 🎮 Word Guess Game Bot
 
-A simple, barebones bot example perfect for beginners learning to build Towns bots.
+A Towns Protocol bot that lets admins create word-guessing games where users pay to guess and winners get 80% of the prize pool.
 
-# Features
+## Features
 
-- **Slash commands**: Registering and handling `/commands`
-- **Message handling**: Detecting keywords in messages
-- **Sending messages**: Posting messages to channels
-- **Adding reactions**: Attaching emoji reactions to messages
-- **Reaction events**: Responding to user reactions
+### Admin Commands
+- `/create-game <word>` - Create a new word guessing game with a secret word
+- `/set-price <amount>` - Set the guess price in ETH (default: 0.001)
+- `/end-game` - End the current game and refund all players
+- `/game-stats` - View detailed game statistics
 
-## Slash Commands
+### Player Commands
+- `/guess-word` - Make a guess (opens interactive payment form)
+- `/current-game` - View current game information
+- `/my-guesses` - View your previous guesses in the current game
 
-- `/help` - Shows available commands and message triggers
-- `/time` - Displays the current server time
+## How It Works
 
-## Message Triggers
+1. **Admin creates game**: `/create-game bitcoin`
+   - Word is stored privately (not visible to users)
+   - Game becomes active
+   - Announcement sent to channel
 
-- Say "hello" - Bot greets you back
-- Say "ping" - Bot responds with "Pong!" and latency
-- Say "react" - Bot adds a thumbs up reaction to your message
+2. **Users guess**: `/guess-word`
+   - Opens interactive form with text input
+   - User pays the guess price (verified on-chain)
+   - Bot checks if guess is correct:
+     - ✅ **Correct**: User wins 80% of prize pool, game ends
+     - ❌ **Incorrect**: Money added to pool, user can try again
 
-You will need to mention the bot if you're using the `Mentions, Commands, Replies & Reactions` message behavior for your bot.
+3. **Winner announced**:
+   - Game ends immediately when someone guesses correctly
+   - 80% of pool sent to winner
+   - 20% kept in bot treasury
+   - Winner and prize announced in channel
 
-## Reaction Handling
+4. **Admin ends game** (optional):
+   - If no winner, admin can end game with `/end-game`
+   - All players are refunded automatically
 
-- React with 👋 to any message - Bot responds with "I saw your wave!"
+## Setup
 
-# Setup
+### Prerequisites
+- [Bun](https://bun.sh) installed
+- Towns Protocol bot created at https://app.towns.com/developer
+- Base ETH in gas wallet for transaction fees
 
-1. Copy `.env.sample` to `.env` and fill in your credentials:
+### Installation
 
-   ```bash
-   cp .env.sample .env
-   ```
+1. Clone and install dependencies:
+```bash
+cd game26
+bun install
+```
 
-2. Install dependencies:
+2. Create `.env` file:
+```bash
+cp .env.example .env
+```
 
-   ```bash
-   bun install
-   ```
+3. Configure environment variables in `.env`:
+```bash
+APP_PRIVATE_DATA=<your_bot_private_data>
+JWT_SECRET=<your_jwt_secret>
+BASE_RPC_URL=https://base-mainnet.g.alchemy.com/v2/YOUR_KEY  # Optional but recommended
+PORT=3000
+```
 
-3. Run the bot:
-   ```bash
-   bun run dev
-   ```
+4. **CRITICAL**: Fund your bot's gas wallet with Base ETH:
+   - Get your gas wallet address: Check console output when bot starts
+   - Send Base ETH to this address (needed for transaction fees)
+   - Minimum recommended: 0.01 ETH
 
-# Environment Variables
+### Running the Bot
 
-Required variables in `.env`:
+Development mode (auto-reload):
+```bash
+bun run dev
+```
 
-- `APP_PRIVATE_DATA` - Your Towns app private data (base64 encoded)
-- `JWT_SECRET` - JWT secret for webhook authentication
-- `PORT` - Port to run the bot on (optional, defaults to 5123)
+Production mode:
+```bash
+bun run start
+```
 
-# Usage
+## Architecture
 
-Once the bot is running, installed to a space and added to a channel:
+### Bot Wallets (§4.1)
+- **Gas Wallet** (`bot.viem.account.address`): EOA that signs transactions and pays gas fees
+  - **MUST** be funded with Base ETH
+- **Treasury** (`bot.appAddress`): Smart Account that holds prize pool funds
+  - Automatically receives player payments
+  - Sends payouts to winners
 
-**Try the slash commands:**
+### Payment Flow (§10.5)
+1. User submits guess via interactive form
+2. Bot requests payment transaction
+3. User approves and sends payment
+4. Bot verifies transaction on-chain with `waitForTransactionReceipt`
+5. Only after verification, guess is processed
 
-- `/help` - See all available features
-- `/time` - Get the current time
+### Batch Operations (§12.4)
+- Winner payouts use atomic batch transactions
+- Refunds (when admin ends game) use batch operations
+- Ensures all-or-nothing execution
 
-**Try the message triggers:**
+## Security Features
 
-- Type "hello" anywhere in your message
-- Type "ping" to check bot latency
-- Type "react" to get a reaction
+### Payment Verification
+- **NEVER** accepts guesses without on-chain confirmation
+- Uses `waitForTransactionReceipt` to verify transaction success
+- Prevents fake payment attempts
 
-**Try reactions:**
+### Input Validation
+- Word length: 3-20 characters
+- Letters only (a-z)
+- Price range: 0.0001 - 1 ETH
+- Case-insensitive matching
 
-- Add a 👋 reaction to any message
+### Rate Limiting
+- 5-second cooldown between guesses per user
+- Prevents spam and abuse
 
-# Code Structure
+### Admin Permissions
+- Only space admins can create/end games
+- Uses `hasAdminPermission` check (§13.2)
 
-The bot consists of two main files:
+## Data Storage
 
-## `src/commands.ts`
+**WARNING**: Current implementation uses in-memory storage (Map objects). Data is lost on bot restart.
 
-Defines the slash commands available to users. Commands registered here appear in the slash command menu.
+For production deployment, migrate to persistent storage:
 
-## `src/index.ts`
+### SQLite Example
+```typescript
+import Database from 'bun:sqlite'
 
-Main bot logic with:
+const db = new Database('guess-game.db')
+db.run(`
+  CREATE TABLE IF NOT EXISTS games (
+    id TEXT PRIMARY KEY,
+    word TEXT,
+    status TEXT,
+    total_pool TEXT,
+    winner_id TEXT
+  )
+`)
+```
 
-1. **Bot initialization** (`makeTownsBot`) - Creates bot instance with credentials and commands
-2. **Slash command handlers** (`onSlashCommand`) - Handle `/help` and `/time` commands
-3. **Message handler** (`onMessage`) - Respond to message keywords (hello, ping, react)
-4. **Reaction handler** (`onReaction`) - Respond to emoji reactions (👋)
-5. **Bot server setup** (`bot.start()`) - Starts the bot server with a Hono HTTP server
+See §19.4 in AGENTS.md for more production considerations.
 
-## Extending this Bot
+## Example Game Flow
 
-To add your own features:
+### 1. Admin Creates Game
+```
+Admin: /create-game bitcoin
 
-1. **Add a slash command:**
-   - Add to `src/commands.ts`
-   - Go to `src/index.ts` and create a handler with `bot.onSlashCommand('yourcommand', async (handler, event) => { ... })`
+Bot: 🎮 New Word Game Started!
+     💰 Price per guess: 0.001 ETH
+     🎯 Use /guess-word to play!
+     Good luck! 🍀
+```
 
-2. **Add message triggers:**
-   - Add conditions in the `bot.onMessage()` handler
+### 2. Players Guess (Wrong)
+```
+Player: /guess-word
+[Interactive form appears]
+Player: [Types "ethereum" and pays 0.001 ETH]
 
-3. **Handle more events:**
-   - Use `bot.onReaction()`, `bot.onMessageEdit()`, `bot.onChannelJoin()`, etc.
+Bot: ❌ @alice Wrong guess!
+     💰 Current pool: 0.003 ETH
+     🎯 Total guesses: 3
+     Try again!
+```
+
+### 3. Winner!
+```
+Player: /guess-word
+[Interactive form appears]
+Player: [Types "bitcoin" and pays 0.001 ETH]
+
+Bot: 💰 Processing winner payout...
+
+Bot: 🏆 WINNER!
+     @bob guessed the word: bitcoin
+     💰 Prize: 0.008 ETH
+     📊 Total pool: 0.01 ETH
+     🎯 Total guesses: 10
+     🏦 Bot treasury: 0.002 ETH
+     Congratulations! 🎉
+```
+
+## Testing Checklist
+
+- [ ] Admin can create game with `/create-game`
+- [ ] Non-admin cannot create game
+- [ ] User can submit guess via `/guess-word`
+- [ ] Payment is verified on-chain before accepting guess
+- [ ] Wrong guess adds money to pool
+- [ ] Correct guess triggers winner payout (80/20 split)
+- [ ] Batch payout succeeds
+- [ ] Admin can end game with `/end-game`
+- [ ] Refunds work correctly
+- [ ] Failed payment rejects guess
+- [ ] Rate limiting prevents spam
+
+## Commands Reference
+
+| Command | Access | Description |
+|---------|--------|-------------|
+| `/help` | Everyone | Show all commands |
+| `/create-game <word>` | Admin | Create new game |
+| `/set-price <amount>` | Admin | Set guess price |
+| `/end-game` | Admin | End game and refund |
+| `/game-stats` | Everyone | View statistics |
+| `/guess-word` | Everyone | Make a guess |
+| `/current-game` | Everyone | View game info |
+| `/my-guesses` | Everyone | View your guesses |
+
+## Technical Details
+
+### Technologies
+- **Towns Protocol Bot SDK** (@towns-protocol/bot)
+- **Viem** (Ethereum interactions)
+- **Bun** (Runtime and package manager)
+- **TypeScript** (Type safety)
+
+### Key SDK Sections Used
+- §4.1 - Bot wallet architecture
+- §8.2 - Slash command handlers
+- §9.1 - Interactive forms
+- §10.1 - Transaction requests
+- §10.5 - Payment verification
+- §12.4 - Batch transactions
+- §13.2 - Admin permissions
+- §19.4 - Production considerations
+
+### Network
+- **Chain**: Base Mainnet
+- **Chain ID**: 8453
+- **Explorer**: https://basescan.org
+
+## Troubleshooting
+
+### "Insufficient funds for gas"
+- Fund your gas wallet (`bot.viem.account.address`) with Base ETH
+- Check balance in console output on startup
+
+### "Payment verification failed"
+- Ensure BASE_RPC_URL is set to a reliable RPC endpoint
+- Public RPCs have rate limits - use Alchemy/Infura
+
+### "Admin only command"
+- Only space admins can create/end games
+- Check your permissions in the Towns space
+
+### "No active game"
+- Create a game first with `/create-game <word>`
+- Check if previous game was ended
+
+## License
+
+MIT
+
+## Support
+
+For issues or questions:
+- Check AGENTS.md for SDK documentation
+- Visit https://docs.towns.com/build/bots/
+- Join Towns Protocol community
+
+---
+
+Built with ❤️ using Towns Protocol
